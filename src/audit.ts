@@ -146,6 +146,8 @@ export async function runAudit(
         rangeNormalized: norm.rangeNormalized,
         total: 0,
         counts: emptySeverityCounts(),
+        safeFix: null,
+        unfixedCount: 0,
         topVulns: [],
         error: result.error,
       });
@@ -157,6 +159,8 @@ export async function runAudit(
         rangeNormalized: result.rangeNormalized,
         total: result.total,
         counts: result.counts,
+        safeFix: result.safeFix,
+        unfixedCount: result.unfixedCount,
         topVulns: result.vulns,
       });
     }

@@ -118,6 +118,51 @@ const mockFetcher: FetchLike = async (input, init) => {
       package: { name: string; ecosystem: string };
       version?: string;
     };
+    if (body.package.name === "hono") {
+      return new Response(
+        JSON.stringify({
+          vulns: [
+            {
+              id: "GHSA-hono-early",
+              summary: "First HIGH advisory in hono",
+              aliases: ["CVE-2026-22818"],
+              modified: "2026-05-10T00:00:00Z",
+              database_specific: { severity: "HIGH" },
+              affected: [
+                {
+                  package: { name: "hono", ecosystem: "npm" },
+                  ranges: [
+                    {
+                      type: "SEMVER",
+                      events: [{ introduced: "0" }, { fixed: "4.11.4" }],
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              id: "GHSA-hono-later",
+              summary: "Second HIGH advisory requiring newer patch",
+              aliases: ["CVE-2026-54290"],
+              modified: "2026-05-01T00:00:00Z",
+              database_specific: { severity: "HIGH" },
+              affected: [
+                {
+                  package: { name: "hono", ecosystem: "npm" },
+                  ranges: [
+                    {
+                      type: "SEMVER",
+                      events: [{ introduced: "0" }, { fixed: "4.12.25" }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
     if (body.package.name === "next" || body.package.name === "@hono/node-server") {
       return new Response(
         JSON.stringify({
@@ -386,18 +431,30 @@ describe("MCP tools/list budget and tool execution", () => {
     });
     expect(vulnsMd).toContain("@hono/node-server@1.12.0");
     expect(vulnsMd).toContain("CRITICAL: 1");
+    expect(vulnsMd).toContain("Recommended safe version: `15.5.28`");
     expect(vulnsMd).toContain("`15.5.28`");
     expect(vulnsMd).not.toContain("LONG_PROSE_MUST_NOT_APPEAR");
+
+    const honoVulnsMd = await callTool("check_vulns", {
+      ecosystem: "npm",
+      package: "hono",
+      version: "4.6.0",
+    });
+    expect(honoVulnsMd).toContain("Recommended safe version: `4.12.25`");
 
     const auditMd = await callTool("audit_stack", {
       items: [
         { product: "nodejs", version: "v20.18.1" },
         { product: "nextjs", package: "next", ecosystem: "npm", version: "^14.2.0" },
         { package: "@hono/node-server", ecosystem: "npm", version: "1.12.0" },
+        { package: "hono", ecosystem: "npm", version: "4.6.0" },
       ],
     });
     expect(auditMd).toContain("EOL: **2**");
-    expect(auditMd).toContain("Vulnerable items: **2**");
+    expect(auditMd).toContain("Vulnerable items: **3**");
+    expect(auditMd).toContain("| Safe Fix |");
+    expect(auditMd).not.toContain("| Top Fix |");
+    expect(auditMd).toContain("| npm:hono | `4.6.0` | - | - | - | **2** (HIGH: 2) | `4.12.25` |");
     expect(auditMd).toContain("@hono/node-server");
     expect(auditMd).toContain("Critical / High Advisories");
   });
@@ -478,7 +535,32 @@ describe("REST API endpoints & discovery", () => {
 
     const vulnsPath = await app.request("/v1/vulns/npm/next?version=%5E14.2.0");
     expect(vulnsPath.status).toBe(200);
-    expect((await vulnsPath.json() as { total: number }).total).toBe(1);
+    expect(
+      (await vulnsPath.json()) as {
+        total: number;
+        safeFix: string | null;
+        unfixedCount: number;
+      },
+    ).toMatchObject({ total: 1, safeFix: "15.5.28", unfixedCount: 0 });
+
+    const honoAuditJson = await app.request("/v1/audit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        items: [{ package: "hono", ecosystem: "npm", version: "4.6.0" }],
+      }),
+    });
+    expect(honoAuditJson.status).toBe(200);
+    const honoAuditData = (await honoAuditJson.json()) as {
+      items: Array<{
+        vulns?: { safeFix: string | null; unfixedCount: number; total: number };
+      }>;
+    };
+    expect(honoAuditData.items[0].vulns).toMatchObject({
+      total: 2,
+      safeFix: "4.12.25",
+      unfixedCount: 0,
+    });
 
     const vulnsScopedQuery = await app.request(
       "/v1/vulns?ecosystem=npm&package=@hono/node-server&version=1.12.0",

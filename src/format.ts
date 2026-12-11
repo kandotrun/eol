@@ -41,6 +41,19 @@ function escapeCell(s: string): string {
   return s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 }
 
+export function formatSafeFix(
+  safeFix: string | null,
+  unfixedCount: number,
+  total: number,
+): string {
+  if (total === 0) return "-";
+  if (safeFix) {
+    const base = `\`${escapeCell(safeFix)}\``;
+    return unfixedCount > 0 ? `${base} (+${unfixedCount} unfixed)` : base;
+  }
+  return unfixedCount > 0 ? "no fix yet" : "-";
+}
+
 export function formatProductsMarkdown(res: ProductSearchResult): string {
   const filters: string[] = [];
   if (res.query) filters.push(`q="${res.query}"`);
@@ -132,8 +145,9 @@ export function formatVulnsMarkdown(res: VulnCheckResult): string {
     return lines.join("\n");
   }
 
+  const safeFixLabel = formatSafeFix(res.safeFix, res.unfixedCount, res.total);
   lines.push(
-    `Total: **${res.total}** (${formatSeverityBreakdown(res.counts)})`,
+    `Total: **${res.total}** (${formatSeverityBreakdown(res.counts)}) | Recommended safe version: ${safeFixLabel}`,
     "",
     "| Sev | ID | Fixed | Summary |",
     "| --- | --- | --- | --- |",
@@ -163,7 +177,7 @@ export function formatAuditMarkdown(res: AuditResult): string {
     `# Stack EOL & OSV Audit (${res.checkedAt}) — ${res.total} items`,
     `EOL: **${s.eolCount}** | Maintenance(EOAS): ${s.eoasCount} | Active: ${s.activeCount} | Vulnerable items: **${s.vulnerableItems}** (Total vulns: ${s.totalVulns}${s.totalVulns > 0 ? ` — ${formatSeverityBreakdown(s.counts)}` : ""})`,
     "",
-    "| Target | Version | EOL Status | EOL Date | Latest | Vulns | Top Fix |",
+    "| Target | Version | EOL Status | EOL Date | Latest | Vulns | Safe Fix |",
     "| --- | --- | --- | --- | --- | --- | --- |",
   ];
 
@@ -211,13 +225,11 @@ export function formatAuditMarkdown(res: AuditResult): string {
         vulnCol = "0";
       } else {
         vulnCol = `**${item.vulns.total}** (${formatSeverityBreakdown(item.vulns.counts)})`;
-        const top = item.vulns.topVulns[0];
-        if (top) {
-          const topId = top.cve ?? top.id;
-          fixCol = top.fixed
-            ? `\`${escapeCell(top.fixed)}\` (${escapeCell(topId)})`
-            : `${escapeCell(topId)}`;
-        }
+        fixCol = formatSafeFix(
+          item.vulns.safeFix,
+          item.vulns.unfixedCount,
+          item.vulns.total,
+        );
       }
     } else if (item.error) {
       eolStatus = escapeCell(item.error);

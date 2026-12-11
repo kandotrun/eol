@@ -15,7 +15,7 @@ Read-only, token-efficient MCP server combining **endoflife.date API v1** (EOL/L
 
 - Auditing a repository's `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, `Dockerfile`, or CI config for EOL runtimes and vulnerable dependencies.
 - Verifying whether a runtime/framework/OS version is Active, in Maintenance (EOAS), or EOL before upgrading or deploying.
-- Checking known CVEs/GHSAs and earliest fixed versions for a specific package and version.
+- Checking known CVEs/GHSAs and the minimum safe version (`Safe Fix`) across all advisories for a specific package and version.
 
 ## Tools
 
@@ -26,9 +26,9 @@ Read-only, token-efficient MCP server combining **endoflife.date API v1** (EOL/L
    - Searches ~490 products tracked by `endoflife.date` when unsure of the exact product slug.
 3. `check_vulns(ecosystem, package, version?, limit?)`
    - Queries OSV.dev with flexible ecosystem aliases (`npm`, `PyPI`, `Go`, `crates.io`, `RubyGems`, `Maven`, `NuGet`, `Packagist`, `Pub`, `Hex`, `GitHub Actions`).
-   - Returns severity breakdown (`CRITICAL` > `HIGH` > `MODERATE` > `LOW`), CVE/GHSA IDs, earliest `fixed` version, and concise 1-line summaries.
+   - Returns severity breakdown (`CRITICAL` > `HIGH` > `MODERATE` > `LOW`), recommended minimum safe version (`Safe Fix`) across all detected advisories, CVE/GHSA IDs, per-advisory `fixed` versions, and concise 1-line summaries.
 4. `audit_stack(items)`
-   - Batch-audits up to 20 items (`{ product?, package?, ecosystem?, version? }`) in a single call.
+   - Batch-audits up to 20 items (`{ product?, package?, ecosystem?, version? }`) in a single call with a `Safe Fix` column computed across all vulnerabilities per package.
    - Always prefer `audit_stack` over sequential tool calls when checking 2 or more components.
 
 ## Workflow Best Practices
@@ -36,4 +36,4 @@ Read-only, token-efficient MCP server combining **endoflife.date API v1** (EOL/L
 - Extract runtime versions (`Dockerfile`, `.nvmrc`, `engines`, `.python-version`, `go.mod`) and key dependencies (`package.json`, lockfiles) first, then send one `audit_stack` call.
 - Semver prefixes (`^`, `~`, `>=`, `v`) are normalized automatically; prefer pinned lockfile versions when available for exact CVE matching.
 - For unknown product slugs, call `search_products` before retrying `check_eol`.
-- Report actionable upgrades: highlight **EOL** runtimes and **CRITICAL/HIGH** CVEs first, along with target LTS/latest cycle and earliest `fixed` package version.
+- Report actionable upgrades: highlight **EOL** runtimes and **CRITICAL/HIGH** CVEs first, along with target LTS/latest cycle and the computed `Safe Fix` package version.

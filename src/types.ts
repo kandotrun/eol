@@ -223,6 +223,8 @@ export interface VulnCheckResult {
   rangeNormalized: boolean;
   total: number;
   counts: SeverityCounts;
+  safeFix: string | null;
+  unfixedCount: number;
   vulns: NormalizedVuln[];
   truncated: boolean;
 }
@@ -260,6 +262,8 @@ export interface AuditItemResult {
     rangeNormalized: boolean;
     total: number;
     counts: SeverityCounts;
+    safeFix: string | null;
+    unfixedCount: number;
     topVulns: NormalizedVuln[];
     error?: string;
   };

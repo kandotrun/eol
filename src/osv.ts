@@ -1,5 +1,10 @@
 import { fetchCachedJson } from "./cache.js";
 import { normalizeVersion, USER_AGENT } from "./eol.js";
+import {
+  computeSafeFix,
+  extractVulnFixInfo,
+  pickFixedVersionForVuln,
+} from "./semver.js";
 import type {
   FetchLike,
   NormalizedVuln,
@@ -220,74 +225,19 @@ export function trimSummary(vuln: OsvVuln, maxLen = 120): string {
   return `${text.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
-function compareVersionsLoose(a: string, b: string): number {
-  const pa = a.replace(/^v(?=\d)/i, "").split(/[.-]/);
-  const pb = b.replace(/^v(?=\d)/i, "").split(/[.-]/);
-  const len = Math.max(pa.length, pb.length);
-  for (let i = 0; i < len; i++) {
-    const sa = pa[i] ?? "";
-    const sb = pb[i] ?? "";
-    const na = /^\d+$/.test(sa) ? Number(sa) : NaN;
-    const nb = /^\d+$/.test(sb) ? Number(sb) : NaN;
-    if (!Number.isNaN(na) && !Number.isNaN(nb)) {
-      if (na !== nb) return na - nb;
-    } else {
-      const cmp = sa.localeCompare(sb);
-      if (cmp !== 0) return cmp;
-    }
-  }
-  return 0;
-}
-
-function normalizePkgKey(name: string): string {
-  return name.toLowerCase().replace(/[-_.]+/g, "-");
-}
-
 export function extractFixedVersions(
   vuln: OsvVuln,
   packageName: string,
   ecosystem: string,
   currentVersion?: string | null,
 ): { fixed: string | null; fixedVersions: string[] } {
-  const affected = vuln.affected ?? [];
-  const pkgKey = normalizePkgKey(packageName);
-  const ecoKey = ecosystem.toLowerCase();
-
-  const matchingAffected = affected.filter((a) => {
-    const aName = a.package?.name ? normalizePkgKey(a.package.name) : "";
-    const aEco = a.package?.ecosystem?.toLowerCase() ?? "";
-    return aName === pkgKey && (!aEco || aEco === ecoKey);
-  });
-
-  const targetList = matchingAffected.length > 0 ? matchingAffected : affected;
-  const fixedSet = new Set<string>();
-
-  for (const item of targetList) {
-    for (const range of item.ranges ?? []) {
-      for (const ev of range.events ?? []) {
-        if (ev.fixed && ev.fixed.trim()) {
-          fixedSet.add(ev.fixed.trim());
-        }
-      }
-    }
-  }
-
-  const fixedVersions = Array.from(fixedSet).sort(compareVersionsLoose);
+  const { fixedVersions } = extractVulnFixInfo(vuln, packageName, ecosystem);
   if (fixedVersions.length === 0) {
     return { fixed: null, fixedVersions: [] };
   }
 
-  // If user specified a version, prefer the earliest fixed version >= currentVersion
-  if (currentVersion) {
-    const above = fixedVersions.find(
-      (fv) => compareVersionsLoose(fv, currentVersion) > 0,
-    );
-    if (above) {
-      return { fixed: above, fixedVersions };
-    }
-  }
-
-  return { fixed: fixedVersions[0], fixedVersions };
+  const fixed = pickFixedVersionForVuln(fixedVersions, currentVersion);
+  return { fixed, fixedVersions };
 }
 
 export function normalizeVuln(
@@ -327,9 +277,12 @@ export function summarizeVulns(
   ecosystem: string,
   currentVersion: string | null,
   limit: number,
+  options?: { skipSafeFixIds?: Set<string> },
 ): {
   total: number;
   counts: SeverityCounts;
+  safeFix: string | null;
+  unfixedCount: number;
   vulns: NormalizedVuln[];
   truncated: boolean;
 } {
@@ -341,6 +294,14 @@ export function summarizeVulns(
   for (const v of normalized) {
     counts[v.severity] += 1;
   }
+
+  const { safeFix, unfixedCount } = computeSafeFix(
+    rawVulns,
+    packageName,
+    ecosystem,
+    currentVersion,
+    { skipIds: options?.skipSafeFixIds },
+  );
 
   normalized.sort((a, b) => {
     const rankDiff = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
@@ -355,6 +316,8 @@ export function summarizeVulns(
   return {
     total: normalized.length,
     counts,
+    safeFix,
+    unfixedCount,
     vulns: sliced,
     truncated: normalized.length > sliced.length,
   };
@@ -588,11 +551,13 @@ export async function checkVulnsBatch(
   return normalizedInputs.map((input, idx) => {
     const refs = perItemRefs[idx] ?? [];
     const hydrated: OsvVuln[] = [];
+    const unhydratedIds = new Set<string>();
     for (const ref of refs) {
       const full = vulnMap.get(ref.id);
       if (full) {
         hydrated.push(full);
       } else {
+        unhydratedIds.add(ref.id);
         hydrated.push({
           id: ref.id,
           modified: ref.modified,
@@ -606,6 +571,7 @@ export async function checkVulnsBatch(
       input.ecosystem,
       input.version,
       perItemLimit,
+      { skipSafeFixIds: unhydratedIds },
     );
     return {
       ecosystem: input.ecosystem,

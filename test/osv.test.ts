@@ -147,6 +147,53 @@ describe("osv normalization, severity, and batching", () => {
     expect(summarized.vulns[0].fixed).toBe("15.5.28");
     expect(summarized.vulns[1].cve).toBe("CVE-2025-29927");
     expect(summarized.vulns[1].fixed).toBe("14.2.25");
+    expect(summarized.safeFix).toBe("15.5.28");
+    expect(summarized.unfixedCount).toBe(0);
+
+    // Even when limit=1 truncates the displayed list, safeFix reflects ALL vulns
+    const honoVulns: OsvVuln[] = [
+      {
+        id: "GHSA-hono-1",
+        summary: "Earlier HIGH fix",
+        modified: "2026-06-01T00:00:00Z",
+        database_specific: { severity: "HIGH" },
+        affected: [
+          {
+            package: { name: "hono", ecosystem: "npm" },
+            ranges: [{ type: "SEMVER", events: [{ introduced: "0" }, { fixed: "4.11.4" }] }],
+          },
+        ],
+      },
+      {
+        id: "GHSA-hono-2",
+        summary: "Later MODERATE fix",
+        modified: "2026-05-01T00:00:00Z",
+        database_specific: { severity: "MODERATE" },
+        affected: [
+          {
+            package: { name: "hono", ecosystem: "npm" },
+            ranges: [{ type: "SEMVER", events: [{ introduced: "0" }, { fixed: "4.12.25" }] }],
+          },
+        ],
+      },
+      {
+        id: "GHSA-hono-3",
+        summary: "Unfixed LOW issue",
+        modified: "2026-04-01T00:00:00Z",
+        database_specific: { severity: "LOW" },
+        affected: [
+          {
+            package: { name: "hono", ecosystem: "npm" },
+            ranges: [{ type: "SEMVER", events: [{ introduced: "4.0.0" }] }],
+          },
+        ],
+      },
+    ];
+    const honoTruncated = summarizeVulns(honoVulns, "hono", "npm", "4.6.0", 1);
+    expect(honoTruncated.truncated).toBe(true);
+    expect(honoTruncated.vulns[0].fixed).toBe("4.11.4");
+    expect(honoTruncated.safeFix).toBe("4.12.25");
+    expect(honoTruncated.unfixedCount).toBe(1);
 
     const serialized = JSON.stringify(summarized);
     expect(serialized).not.toContain("VERY_LONG_PROSE_SHOULD_NEVER_BE_LEAKED");
